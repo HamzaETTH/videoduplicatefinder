@@ -30,10 +30,13 @@ namespace VDF.Core.FFTools {
 	internal static class FfmpegEngine {
 		public static readonly string FFmpegPath;
 		const int TimeoutDuration = 15_000; //15 seconds
+		const int AviIndexProbeTimeoutDuration = 5_000;
+		internal const string SlowSeekAviSkipReason = "slow-seek AVI without a usable index";
 		public static FFHardwareAccelerationMode HardwareAccelerationMode;
 		public static string CustomFFArguments = string.Empty;
 		public static bool UseNativeBinding;
 		private static readonly SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder jpegEncoder = new();
+		private static readonly StringComparison WarningComparison = StringComparison.OrdinalIgnoreCase;
 		static FfmpegEngine() => FFmpegPath = FFToolsUtils.GetPath(FFToolsUtils.FFTool.FFmpeg) ?? string.Empty;
 
 
@@ -92,6 +95,57 @@ namespace VDF.Core.FFTools {
 					missing++;
 			}
 			return missing;
+		}
+
+		internal static bool TryGetSlowSeekAviWarning(string filePath, out string warningLine) {
+			warningLine = string.Empty;
+			if (!filePath.EndsWith(".avi", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(FFmpegPath))
+				return false;
+
+			var psi = new ProcessStartInfo {
+				FileName = FFmpegPath,
+				CreateNoWindow = true,
+				RedirectStandardError = true,
+				RedirectStandardOutput = false,
+				UseShellExecute = false,
+				WorkingDirectory = Path.GetDirectoryName(FFmpegPath)!,
+				WindowStyle = ProcessWindowStyle.Hidden
+			};
+
+			psi.ArgumentList.Add("-hide_banner");
+			psi.ArgumentList.Add("-v"); psi.ArgumentList.Add("warning");
+			psi.ArgumentList.Add("-nostdin");
+			psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(FFToolsUtils.LongPathFix(filePath));
+			psi.ArgumentList.Add("-frames:v"); psi.ArgumentList.Add("1");
+			psi.ArgumentList.Add("-f"); psi.ArgumentList.Add("null");
+			psi.ArgumentList.Add("-");
+
+			using var process = new Process { StartInfo = psi };
+			try {
+				process.Start();
+				string stderr = process.StandardError.ReadToEnd();
+				if (!process.WaitForExit(AviIndexProbeTimeoutDuration)) {
+					try {
+						if (!process.HasExited)
+							process.Kill();
+					}
+					catch { }
+					return false;
+				}
+
+				using var reader = new StringReader(stderr);
+				for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine()) {
+					if (line.Contains("without index", WarningComparison) &&
+						line.Contains("switching to interleaved", WarningComparison)) {
+						warningLine = line.Trim();
+						return true;
+					}
+				}
+			}
+			catch (Exception e) {
+				Logger.Instance.Info($"AVI index probe failed for '{filePath}': {e.Message}");
+			}
+			return false;
 		}
 
 		/// <summary>
@@ -435,6 +489,16 @@ namespace VDF.Core.FFTools {
 				for (int i = 0; i < positions.Count; i++)
 					onSampleComplete?.Invoke(i + 1);
 				return true;
+			}
+
+			// Index-less non-interleaved AVI files decode, but random-access sampling can
+			// become pathologically slow because each seek effectively degenerates into a
+			// long scan from the front. Treat them as failed sampling so the current scan
+			// moves on quickly and future scans skip them unless retry is explicitly enabled.
+			if (TryGetSlowSeekAviWarning(videoFile.Path, out string aviWarning)) {
+				videoFile.Flags.Set(EntryFlags.ThumbnailError);
+				Logger.Instance.Info($"ERROR: Skipping {SlowSeekAviSkipReason}: {videoFile.Path}{Environment.NewLine}{aviWarning}");
+				return false;
 			}
 
 			int tooDarkCounter = 0;
