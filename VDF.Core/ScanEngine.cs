@@ -561,12 +561,8 @@ namespace VDF.Core {
 							string samplingLabel = T("Scan.Stage.SamplingFrames");
 							if (!FfmpegEngine.GetGrayBytesFromVideo(entry, positionList, Settings.MaxSamplingDurationSeconds,
 									Settings.ExtendedFFToolsLogging,
-									onSampleComplete: (done) => ReportStage(entryPath, samplingLabel, done, totalSamples))) {
-								if (entry.Flags.Has(EntryFlags.ThumbnailError) &&
-									FfmpegEngine.TryGetSlowSeekAviWarning(entry.Path, out _))
-									LogExcludedFile(entry, FfmpegEngine.SlowSeekAviSkipReason);
+									onSampleComplete: (done) => ReportStage(entryPath, samplingLabel, done, totalSamples)))
 								entry.invalid = true;
-							}
 						}
 
 						// Audio fingerprint — videos only, only when enabled,
