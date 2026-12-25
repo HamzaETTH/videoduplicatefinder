@@ -1,3 +1,21 @@
+# Video Duplicate Finder — HamzaETTH fork
+
+I added two ways to review matches in other desktop apps before deciding which files to keep. This fork builds on [Video Duplicate Finder](https://github.com/0x90d/videoduplicatefinder).
+
+## Compare two videos side by side
+
+1. Install [video-compare](https://github.com/pixop/video-compare). In **Settings → Video Compare**, browse to the executable under **Video Compare Path**.
+2. Find a group with two videos, or select two videos from the same group if it contains more.
+3. Click **Video Compare** in the group header. The two files open together in the external viewer.
+
+The button appears once you set the executable path. Images are excluded from the pair. You can also enter custom arguments in Settings. The launcher passes them after the two file paths.
+
+## Drag results into another app
+
+Drag a result from the grid to a player, editor, or file manager that accepts files. To send several files at once, select the rows first and start dragging from one of the selected rows. The grid offers a copy operation and leaves the originals in place.
+
+---
+
 # Video Duplicate Finder
 Video Duplicate Finder is a cross-platform software to find duplicated video (and image) files on hard disk based on similarity. Unlike other duplicate finders this one also finds duplicates which have a different resolution, frame rate and even watermarked.
 
